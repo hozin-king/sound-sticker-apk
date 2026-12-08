@@ -1,0 +1,27 @@
+# local SDK path — each machine sets its own
+local.properties
+
+# Gradle / build outputs
+.gradle/
+app/build/
+build/
+*.apk
+
+# Generated at build time by CI (never committed):
+#  - app/src/main/assets/node/driver.cjs (esbuild bundle of js/)
+#  - app/src/main/assets/node/bin/node + app/src/main/assets/node/lib/*.so
+#    (Termux Node.js runtime, downloaded by the workflow)
+app/src/main/assets/node/
+
+# JS dependencies (installed by CI with npm ci)
+js/node_modules/
+js/dist/
+
+# Signing keys — GitHub Secrets only, never in the repo
+*.keystore
+*.jks
+
+# IDE
+.idea/
+*.iml
+.DS_Store
