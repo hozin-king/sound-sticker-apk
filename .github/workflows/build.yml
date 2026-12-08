@@ -1,0 +1,144 @@
+name: Build sound-sticker APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Runner ubuntu-latest sudah membawa Android SDK (ANDROID_HOME).
+      # setup-android@v3 gagal di CI karena sdkmanager minta accept
+      # lisensi interaktif — jadi pakai SDK bawaan runner + accept
+      # lisensi non-interaktif lewat `yes | sdkmanager --licenses`.
+      - name: Install Android platform 35
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      # Driver WA (Baileys) dibundel jadi satu file driver.cjs, lalu
+      # ditaruh di assets agar ikut ke dalam APK.
+      - name: Bundle WA driver (JS)
+        run: |
+          cd js
+          npm ci --no-audit --no-fund
+          node bundle-driver.js
+          mkdir -p ../app/src/main/assets/node
+          cp dist/driver.cjs ../app/src/main/assets/node/driver.cjs
+          ls -la ../app/src/main/assets/node/
+
+      # Runtime Node.js ARM64 diambil dari paket Termux (versi dipin),
+      # karena tidak ada Node resmi untuk Android. Yang diunduh hanya
+      # binari node + lib yang dibutuhkan linker (closure dicek di bawah).
+      # File-file ini TIDAK di-commit ke repo; diunduh tiap build.
+      - name: Download Node.js runtime (Termux, arm64)
+        run: |
+          set -e
+          BASE=https://packages.termux.dev/apt/termux-main
+          mkdir -p /tmp/termux-debs && cd /tmp/termux-debs
+          for f in \
+            pool/main/n/nodejs/nodejs_26.14.0_aarch64.deb \
+            pool/main/libc/libc++/libc++_30_aarch64.deb \
+            pool/main/o/openssl/openssl_1:3.6.5_aarch64.deb \
+            pool/main/c/c-ares/c-ares_1.34.9_aarch64.deb \
+            pool/main/libi/libicu/libicu_79.1_aarch64.deb \
+            pool/main/libs/libsqlite/libsqlite_3.54.1-2_aarch64.deb \
+            pool/main/z/zlib/zlib_1.4_aarch64.deb \
+            pool/main/libf/libffi/libffi_3.8.3_aarch64.deb; do
+            curl -sS -O "$BASE/$f"
+          done
+          mkdir -p x
+          for d in *.deb; do
+            n="${d%.deb}"; mkdir -p "x/$n"
+            (cd "x/$n" && ar x "../../$d" && tar xf data.tar.*)
+          done
+          U=data/data/com.termux/files/usr
+          ASSETS="$GITHUB_WORKSPACE/app/src/main/assets/node"
+          mkdir -p "$ASSETS/bin" "$ASSETS/lib"
+          cp "x/nodejs_26.14.0_aarch64/$U/bin/node" "$ASSETS/bin/node"
+          # Salin tiap lib dengan nama SONAME-nya (dereference symlink).
+          cp -L "x/c-ares_1.34.9_aarch64/$U/lib/libcares.so" "$ASSETS/lib/libcares.so"
+          cp -L "x/libc++_30_aarch64/$U/lib/libc++_shared.so" "$ASSETS/lib/libc++_shared.so"
+          cp -L "x/libffi_3.8.3_aarch64/$U/lib/libffi.so" "$ASSETS/lib/libffi.so"
+          cp -L "x/libicu_79.1_aarch64/$U/lib/libicudata.so.79" "$ASSETS/lib/libicudata.so.79"
+          cp -L "x/libicu_79.1_aarch64/$U/lib/libicui18n.so.79" "$ASSETS/lib/libicui18n.so.79"
+          cp -L "x/libicu_79.1_aarch64/$U/lib/libicuuc.so.79" "$ASSETS/lib/libicuuc.so.79"
+          cp -L "x/libsqlite_3.54.1-2_aarch64/$U/lib/libsqlite3.so" "$ASSETS/lib/libsqlite3.so"
+          cp -L "x/openssl_1:3.6.5_aarch64/$U/lib/libcrypto.so.3" "$ASSETS/lib/libcrypto.so.3"
+          cp -L "x/openssl_1:3.6.5_aarch64/$U/lib/libssl.so.3" "$ASSETS/lib/libssl.so.3"
+          cp -L "x/zlib_1.4_aarch64/$U/lib/libz.so.1" "$ASSETS/lib/libz.so.1"
+          # Verifikasi: binari harus ARM64, dan semua NEEDED (selain lib
+          # sistem libc/libm/libdl) harus ada di assets/node/lib.
+          file "$ASSETS/bin/node"
+          for need in $(readelf -d "$ASSETS/bin/node" | grep NEEDED | sed 's/.*\[\(.*\)\]/\1/'); do
+            case "$need" in
+              libc.so|libm.so|libdl.so) ;;
+              *) [ -f "$ASSETS/lib/$need" ] || { echo "MISSING RUNTIME LIB: $need"; exit 1; } ;;
+            esac
+          done
+          du -sh "$ASSETS"
+
+      # gradlew kehilangan bit executable saat upload via web UI
+      # (mode 100644 di remote) — ./gradlew gagal exit 126 tanpa ini.
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # Keystore rilis disimpan di GitHub Secrets (KEYSTORE_BASE64,
+      # KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) — tidak ada di repo.
+      # Repo baru ini butuh keempat secret itu sebelum run pertama bisa
+      # hijau; nilainya boleh sama dengan yang dipakai sticker-maker.
+      - name: Decode release keystore
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/release.keystore
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease --stacktrace
+        env:
+          KEYSTORE_PATH: release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: app-release
+          path: apk
+
+      - name: Auto release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Sound Sticker APK v1.0.${{ github.run_number }}
+          generate_release_notes: true
+          files: apk/app-release.apk
