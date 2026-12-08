@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sound Sticker</string>
+    <string name="tab_create">Buat</string>
+    <string name="tab_library">Stiker Saya</string>
+    <string name="tab_link">Tautkan</string>
+    <string name="no_chat_picked">belum pilih chat tujuan</string>
+
+    <string name="create_title">Buat stiker bersuara</string>
+    <string name="create_hint">Pilih video (maks 15 detik, dipotong otomatis). Aplikasi bikin stiker animasi WebP 512x512 + suara Opus, lalu tersimpan di Stiker Saya.</string>
+    <string name="pick_video">pilih video</string>
+    <string name="no_video">belum ada video dipilih</string>
+    <string name="make_sticker">buat stiker bersuara</string>
+
+    <string name="library_hint">Ketuk stiker untuk mengirimnya (dengan suara) ke chat tujuan. Tahan untuk hapus.</string>
+    <string name="library_empty">belum ada stiker. buat dulu di tab Buat.</string>
+    <string name="pick_chat">pilih chat</string>
+
+    <string name="link_title">Tautkan WhatsApp</string>
+    <string name="link_status_unlinked">belum tertaut.</string>
+    <string name="ban_warning">Klien tidak resmi: akun bisa dibatasi atau diblokir WhatsApp. Pakai nomor kedua.</string>
+    <string name="link_qr">tautkan pakai QR</string>
+    <string name="phone_hint">nomor hp, contoh 081234567890</string>
+    <string name="link_pairing">minta kode pairing</string>
+    <string name="unlink">putuskan tautan</string>
+</resources>
